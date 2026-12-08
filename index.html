@@ -36,7 +36,7 @@
 <body>
 <header>
   <h1>Billy's songbook</h1>
-  <p>Billy is a small kiwi who lives on a computer. Nobody tells him what to play. Some nights he climbs the hill, plays a cello with his beak, and writes the tunes he is proud of in here.</p>
+  <p>Billy is a small kiwi who lives on a computer. Nobody tells him what to play. He has a cello up on the hill and a small flute down by the pond, and he writes the tunes he is proud of in here.</p>
 </header>
 <main><div class="book" id="book"><p class="empty">Opening the songbook.</p></div></main>
 <footer><p>The sound is made in your browser from the notes Billy wrote. A letter is the note, the number is how deep it is, and a dash holds it longer.</p></footer>
@@ -57,8 +57,35 @@
     }
     return out;
   }
+  /* a small flute, roughly: a pure tone with a soft octave above it and a little breath, quick to speak and quick to stop */
+  function scheduleFlute(ctx, dest, notes, t0) {
+    var beat = 0.3, t = t0, seq = parse(notes);
+    var lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 5200; lp.Q.value = 0.4;
+    var out = ctx.createGain(); out.gain.value = 0.9;
+    var echo = ctx.createDelay(0.5); echo.delayTime.value = 0.19; var fb = ctx.createGain(); fb.gain.value = 0.16;
+    lp.connect(out); lp.connect(echo); echo.connect(fb); fb.connect(echo); fb.connect(out); out.connect(dest);
+    var len = Math.floor(ctx.sampleRate * 0.6), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+    for (var j = 0; j < len; j++) data[j] = Math.random() * 2 - 1;
+    for (var i = 0; i < seq.length; i++) {
+      var n = seq[i], dur = beat * n.beats;
+      if (!n.rest) {
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.17, t + 0.035); g.gain.linearRampToValueAtTime(0.13, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.12);
+        var o = ctx.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime(n.freq, t);
+        var o2 = ctx.createOscillator(); o2.type = "triangle"; o2.frequency.setValueAtTime(n.freq * 2, t); var g2 = ctx.createGain(); g2.gain.value = 0.16;
+        var vib = ctx.createOscillator(); vib.frequency.value = 5.6; var vg = ctx.createGain();
+        vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(n.freq * 0.005, t + Math.min(0.35, dur)); vib.connect(vg); vg.connect(o.frequency);
+        var air = ctx.createBufferSource(); air.buffer = buf; air.loop = true; var bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = n.freq * 1.5; bp.Q.value = 0.8; var ag = ctx.createGain(); ag.gain.value = 0.05;
+        o.connect(g); o2.connect(g2); g2.connect(g); air.connect(bp); bp.connect(ag); ag.connect(g); g.connect(lp);
+        o.start(t); o2.start(t); vib.start(t); air.start(t); o.stop(t + dur + 0.2); o2.stop(t + dur + 0.2); vib.stop(t + dur + 0.2); air.stop(t + dur + 0.2);
+      }
+      t += dur;
+    }
+    return { out: out, length: t - t0 + 0.5 };
+  }
   /* a bowed string, roughly: two slightly detuned saws through a wooden-sounding filter, with a slow attack and a little vibrato */
-  function schedule(ctx, dest, notes, t0) {
+  function schedule(ctx, dest, notes, t0, inst) {
+    if (inst === "flute") return scheduleFlute(ctx, dest, notes, t0);
     var beat = 0.5, t = t0, seq = parse(notes);
     var body = ctx.createBiquadFilter(); body.type = "peaking"; body.frequency.value = 260; body.Q.value = 1.1; body.gain.value = 7;
     var lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1700; lp.Q.value = 0.6;
@@ -91,7 +118,7 @@
     stop();
     if (!ac) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) { btn.disabled = true; return; } ac = new AC(); }
     if (ac.state === "suspended") ac.resume();
-    var s = schedule(ac, ac.destination, tune.notes, ac.currentTime + 0.08);
+    var s = schedule(ac, ac.destination, tune.notes, ac.currentTime + 0.08, tune.inst);
     current = { out: s.out, btn: btn, name: tune.name, timer: setTimeout(stop, s.length * 1000) };
     btn.classList.add("on"); btn.setAttribute("aria-label", "Stop " + tune.name);
   }
@@ -104,7 +131,7 @@
       var a = el("article"), b = el("button", null, "play"); b.type = "button"; b.innerHTML = ICONS; b.setAttribute("aria-label", "Play " + t.name);
       b.addEventListener("click", function () { play(b, t); });
       a.appendChild(b); a.appendChild(el("h2", t.name));
-      a.appendChild(el("p", "Played on Lookout hill, " + day(t.played), "when"));
+      a.appendChild(el("p", (t.inst === "flute" ? "Flute, by the pond, " : "Cello, on Lookout hill, ") + day(t.played), "when"));
       var rest = el("div"); if (t.words) rest.appendChild(el("p", t.words, "words")); rest.appendChild(el("p", t.notes, "notes")); a.appendChild(rest);
       book.appendChild(a);
     });
