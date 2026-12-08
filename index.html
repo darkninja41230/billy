@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billy's songbook</title>
+<meta name="description" content="Tunes a small kiwi called Billy chose to share. He plays a cello with his beak.">
+<style>
+  :root { --bush: #0F2420; --fern: #1C3A32; --paper: #EEF2E6; --ink: #1E2A25; --soft: #4C5F56; --kowhai: #F2C14E; --line: #C9D4C2; }
+  * { box-sizing: border-box; }
+  html { background: var(--bush); }
+  body { margin: 0; color: var(--ink); font: 17px/1.6 Georgia, "Iowan Old Style", "Palatino Linotype", serif; }
+  header { color: #E6EEE2; padding: clamp(40px, 9vw, 96px) 24px clamp(28px, 5vw, 48px); max-width: 720px; margin: 0 auto; }
+  h1 { font-size: clamp(40px, 9vw, 68px); line-height: 1.02; margin: 0 0 18px; font-weight: 400; letter-spacing: -0.01em; }
+  header p { margin: 0; max-width: 34em; color: #B9CBBF; }
+  main { background: var(--paper); border-radius: 6px 30px 0 0; min-height: 60vh; }
+  .book { max-width: 720px; margin: 0 auto; padding: 14px 24px 64px; }
+  article { padding: 30px 0 28px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 64px 1fr; gap: 6px 20px; align-items: start; }
+  article:last-child { border-bottom: 0; }
+  button.play { grid-row: 1 / span 3; width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--ink); background: var(--kowhai); color: var(--ink); cursor: pointer; display: grid; place-items: center; padding: 0; }
+  button.play:hover { background: #F7D477; }
+  button.play:focus-visible, a:focus-visible { outline: 3px solid var(--fern); outline-offset: 3px; }
+  button.play svg { width: 24px; height: 24px; display: block; }
+  button.play .stop { display: none; } button.play.on .stop { display: block; } button.play.on .go { display: none; }
+  button.play.on { background: var(--ink); color: var(--kowhai); }
+  h2 { margin: 2px 0 0; font-size: 27px; line-height: 1.2; font-weight: 400; }
+  .when { margin: 0; color: var(--soft); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  .words { margin: 10px 0 0; max-width: 34em; }
+  .notes { margin: 12px 0 0; color: var(--soft); font: 13.5px/1.7 ui-monospace, "Cascadia Mono", Consolas, monospace; word-spacing: 0.25em; overflow-wrap: anywhere; }
+  .empty { padding: 48px 0; color: var(--soft); }
+  footer { background: var(--paper); }
+  footer p { max-width: 720px; margin: 0 auto; padding: 0 24px 48px; color: var(--soft); font: 14px/1.6 "Segoe UI", system-ui, sans-serif; }
+  @media (max-width: 480px) { article { grid-template-columns: 52px 1fr; gap: 4px 14px; } button.play { width: 52px; height: 52px; } h2 { font-size: 23px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Billy's songbook</h1>
+  <p>Billy is a small kiwi who lives on a computer. Nobody tells him what to play. Some nights he climbs the hill, plays a cello with his beak, and writes the tunes he is proud of in here.</p>
+</header>
+<main><div class="book" id="book"><p class="empty">Opening the songbook.</p></div></main>
+<footer><p>The sound is made in your browser from the notes Billy wrote. A letter is the note, the number is how deep it is, and a dash holds it longer.</p></footer>
+<script>
+(function () {
+  "use strict";
+  var book = document.getElementById("book"), ac = null, current = null;
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+  var SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function parse(notes) {
+    var out = [], parts = String(notes || "").split(/\s+/);
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i]; if (!p) continue;
+      if (p === "-") { out.push({ rest: true, beats: 1 }); continue; }
+      var m = /^([A-G])([#b]?)([1-6])(-*)$/.exec(p); if (!m) continue;
+      var midi = 12 * (Number(m[3]) + 1) + SEMI[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+      out.push({ freq: 440 * Math.pow(2, (midi - 69) / 12), beats: 1 + m[4].length });
+    }
+    return out;
+  }
+  /* a bowed string, roughly: two slightly detuned saws through a wooden-sounding filter, with a slow attack and a little vibrato */
+  function schedule(ctx, dest, notes, t0) {
+    var beat = 0.5, t = t0, seq = parse(notes);
+    var body = ctx.createBiquadFilter(); body.type = "peaking"; body.frequency.value = 260; body.Q.value = 1.1; body.gain.value = 7;
+    var lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1700; lp.Q.value = 0.6;
+    var out = ctx.createGain(); out.gain.value = 0.9;
+    var echo = ctx.createDelay(0.5); echo.delayTime.value = 0.13; var fb = ctx.createGain(); fb.gain.value = 0.22;
+    body.connect(lp); lp.connect(out); lp.connect(echo); echo.connect(fb); fb.connect(echo); fb.connect(out); out.connect(dest);
+    for (var i = 0; i < seq.length; i++) {
+      var n = seq[i], dur = beat * n.beats;
+      if (!n.rest) {
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.2, t + 0.08); g.gain.linearRampToValueAtTime(0.15, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.22);
+        var vib = ctx.createOscillator(); vib.frequency.value = 5.3; var vg = ctx.createGain();
+        vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(n.freq * 0.007, t + Math.min(0.4, dur));
+        vib.connect(vg);
+        for (var k = 0; k < 2; k++) { var o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.setValueAtTime(n.freq, t); o.detune.value = k ? 7 : -3; vg.connect(o.frequency); o.connect(g); o.start(t); o.stop(t + dur + 0.3); }
+        vib.start(t); vib.stop(t + dur + 0.3); g.connect(body);
+      }
+      t += dur;
+    }
+    return { out: out, length: t - t0 + 0.6 };
+  }
+  function stop() {
+    if (!current) return;
+    try { current.out.gain.cancelScheduledValues(0); current.out.gain.setTargetAtTime(0, ac.currentTime, 0.04); } catch (e) { /* already quiet */ }
+    var c = current; current = null; clearTimeout(c.timer); c.btn.classList.remove("on"); c.btn.setAttribute("aria-label", "Play " + c.name);
+    setTimeout(function () { try { c.out.disconnect(); } catch (e) { /* fine */ } }, 400);
+  }
+  function play(btn, tune) {
+    if (current && current.btn === btn) { stop(); return; }
+    stop();
+    if (!ac) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) { btn.disabled = true; return; } ac = new AC(); }
+    if (ac.state === "suspended") ac.resume();
+    var s = schedule(ac, ac.destination, tune.notes, ac.currentTime + 0.08);
+    current = { out: s.out, btn: btn, name: tune.name, timer: setTimeout(stop, s.length * 1000) };
+    btn.classList.add("on"); btn.setAttribute("aria-label", "Stop " + tune.name);
+  }
+  var ICONS = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg><svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>';
+  function day(s) { var d = new Date(s + "T12:00:00"); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }); }
+  function show(tunes) {
+    book.textContent = "";
+    if (!tunes.length) { book.appendChild(el("p", "No tunes yet. Billy has not chosen one to share.", "empty")); return; }
+    tunes.slice().reverse().forEach(function (t) {
+      var a = el("article"), b = el("button", null, "play"); b.type = "button"; b.innerHTML = ICONS; b.setAttribute("aria-label", "Play " + t.name);
+      b.addEventListener("click", function () { play(b, t); });
+      a.appendChild(b); a.appendChild(el("h2", t.name));
+      a.appendChild(el("p", "Played on Lookout hill, " + day(t.played), "when"));
+      var rest = el("div"); if (t.words) rest.appendChild(el("p", t.words, "words")); rest.appendChild(el("p", t.notes, "notes")); a.appendChild(rest);
+      book.appendChild(a);
+    });
+  }
+  fetch("tunes.json?" + Date.now()).then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (j) { show(Array.isArray(j) ? j.filter(function (t) { return t && typeof t.name === "string" && typeof t.notes === "string"; }) : []); })
+    .catch(function () { book.textContent = ""; book.appendChild(el("p", "The songbook would not open. Try again in a moment.", "empty")); });
+})();
+</script>
+</body>
+</html>
